@@ -5,6 +5,8 @@
 
 #include <script/interpreter.h>
 
+#include <washstone/weakcurve.h>
+
 #include <crypto/ripemd160.h>
 #include <crypto/sha1.h>
 #include <crypto/sha256.h>
@@ -354,6 +356,14 @@ static bool EvalChecksigPreTapscript(const valtype& vchSig, const valtype& vchPu
     return true;
 }
 
+//! WASHSTONE: weak-curve verification is slower than libsecp256k1 Schnorr, so each such signature
+//! consumes this many times the normal validation weight. Measured on one x86-64 machine at -O2:
+//! libsecp256k1 Schnorr verify 24.5us vs 83us (secp160k1) and 100us (secp192k1), i.e. 3.4x-4.1x.
+//! 5 adds margin. UNAUDITED: must be re-benchmarked on reference hardware before any real use.
+//! Consequence: the validation weight budget is witness size + 50, so a spend with one weak
+//! signature needs at least (5 * 50) - 50 = 200 bytes of witness.
+static constexpr int64_t WASHSTONE_VALIDATION_WEIGHT_MULTIPLIER{5};
+
 static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, ScriptExecutionData& execdata, script_verify_flags flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& success)
 {
     assert(sigversion == SigVersion::TAPSCRIPT);
@@ -379,6 +389,18 @@ static bool EvalChecksigTapscript(const valtype& sig, const valtype& pubkey, Scr
     } else if (pubkey.size() == 32) {
         if (success && !checker.CheckSchnorrSignature(sig, pubkey, sigversion, execdata, serror)) {
             return false; // serror is set
+        }
+    } else if ((flags & SCRIPT_VERIFY_WASHSTONE) != 0 && washstone::CurveForPubkeySize(pubkey.size())) {
+        // WASHSTONE (UNAUDITED, experimental): secp160k1 / secp192k1 canary keys.
+        if (success) {
+            // Charge the extra weight (one multiple was already charged above).
+            execdata.m_validation_weight_left -= VALIDATION_WEIGHT_PER_SIGOP_PASSED * (WASHSTONE_VALIDATION_WEIGHT_MULTIPLIER - 1);
+            if (execdata.m_validation_weight_left < 0) {
+                return set_error(serror, SCRIPT_ERR_TAPSCRIPT_VALIDATION_WEIGHT);
+            }
+            if (!checker.CheckWeakSchnorrSignature(sig, pubkey, sigversion, execdata, serror)) {
+                return false; // serror is set
+            }
         }
     } else {
         /*
@@ -1756,6 +1778,30 @@ bool GenericTransactionSignatureChecker<T>::CheckSchnorrSignature(std::span<cons
 }
 
 template <class T>
+bool GenericTransactionSignatureChecker<T>::CheckWeakSchnorrSignature(std::span<const unsigned char> sig, std::span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror) const
+{
+    assert(sigversion == SigVersion::TAPSCRIPT);
+    const auto curve = washstone::CurveForPubkeySize(pubkey.size());
+    assert(curve); // the caller selects the curve by public key size
+    // Signature = R.x || s, optionally followed by one hash_type byte (never SIGHASH_DEFAULT), as in BIP 340/341.
+    const size_t base_size = washstone::SignatureSize(*curve);
+    if (sig.size() != base_size && sig.size() != base_size + 1) return set_error(serror, SCRIPT_ERR_SCHNORR_SIG_SIZE);
+
+    uint8_t hashtype = SIGHASH_DEFAULT;
+    if (sig.size() == base_size + 1) {
+        hashtype = SpanPopBack(sig);
+        if (hashtype == SIGHASH_DEFAULT) return set_error(serror, SCRIPT_ERR_SCHNORR_SIG_HASHTYPE);
+    }
+    uint256 sighash;
+    if (!this->txdata) return HandleMissingData(m_mdb);
+    if (!SignatureHashSchnorr(sighash, execdata, *txTo, nIn, hashtype, sigversion, *this->txdata, m_mdb)) {
+        return set_error(serror, SCRIPT_ERR_SCHNORR_SIG_HASHTYPE);
+    }
+    if (!washstone::VerifySchnorr(pubkey, sig, sighash)) return set_error(serror, SCRIPT_ERR_SCHNORR_SIG);
+    return true;
+}
+
+template <class T>
 bool GenericTransactionSignatureChecker<T>::CheckLockTime(const CScriptNum& nLockTime) const
 {
     // There are two kinds of nLockTime: lock-by-blockheight
@@ -2214,6 +2260,7 @@ const std::map<std::string, script_verify_flag_name>& ScriptFlagNamesToEnum()
         FLAG_NAME(DISCOURAGE_UPGRADABLE_PUBKEYTYPE),
         FLAG_NAME(DISCOURAGE_OP_SUCCESS),
         FLAG_NAME(DISCOURAGE_UPGRADABLE_TAPROOT_VERSION),
+        FLAG_NAME(WASHSTONE),
     };
 #undef FLAG_NAME
     return g_names_to_enum;

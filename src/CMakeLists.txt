@@ -82,6 +82,7 @@ add_library(bitcoin_consensus STATIC EXCLUDE_FROM_ALL
   script/script.cpp
   script/script_error.cpp
   uint256.cpp
+  washstone/weakcurve.cpp
 )
 target_link_libraries(bitcoin_consensus
   PRIVATE
