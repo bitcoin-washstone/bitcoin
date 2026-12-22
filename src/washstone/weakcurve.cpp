@@ -376,6 +376,29 @@ U192 Challenge(const Curve& c, std::span<const unsigned char> rx, std::span<cons
 
 } // namespace
 
+namespace {
+// 02 || x. See the warning in weakcurve.h: declared, not derived.
+constexpr unsigned char BOUNTY_SECP160K1[PUBKEY_SIZE_SECP160K1]{
+    0x02, 0x13, 0x37, 0xc0, 0xde, 0xc0, 0xff, 0xee, 0x00, 0xba, 0x5e,
+    0xba, 0x11, 0xde, 0xad, 0xc0, 0xde, 0x0f, 0xf1, 0xce, 0x01};
+constexpr unsigned char BOUNTY_SECP192K1[PUBKEY_SIZE_SECP192K1]{
+    0x02, 0x13, 0x37, 0xc0, 0xde, 0xc0, 0xff, 0xee, 0x00, 0xba, 0x5e, 0xba, 0x11,
+    0xde, 0xad, 0xc0, 0xde, 0x0f, 0xf1, 0xce, 0x00, 0x5e, 0xed, 0x1e, 0x55};
+} // namespace
+
+std::span<const unsigned char> BountyPubkey(CurveId curve)
+{
+    return curve == CurveId::SECP160K1 ? std::span<const unsigned char>{BOUNTY_SECP160K1}
+                                       : std::span<const unsigned char>{BOUNTY_SECP192K1};
+}
+
+bool IsValidPubkey(std::span<const unsigned char> pubkey)
+{
+    const auto id = CurveForPubkeySize(pubkey.size());
+    Jac P;
+    return id && ParsePubkey(GetCurve(*id), pubkey, P);
+}
+
 std::optional<CurveId> CurveForPubkeySize(size_t size)
 {
     if (size == PUBKEY_SIZE_SECP160K1) return CurveId::SECP160K1;

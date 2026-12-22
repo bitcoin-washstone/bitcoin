@@ -43,6 +43,32 @@ BIP 342 budgets validation weight as witness size + 50, at 50 per signature. Wea
 200 bytes of witness. Measured on one machine: libsecp256k1 Schnorr verify 24.5 us, secp160k1 83 us,
 secp192k1 100 us (3.4x to 4.1x). The multiplier must be re-benchmarked on reference hardware.
 
+## Public bounty
+
+One canonical bounty key per curve (compressed, even y), exposed as `washstone::BountyPubkey()`:
+
+| Curve | Public key |
+| --- | --- |
+| `secp160k1` | `021337c0dec0ffee00ba5eba11deadc0de0ff1ce01` |
+| `secp192k1` | `021337c0dec0ffee00ba5eba11deadc0de0ff1ce005eed1e55` |
+
+The output is a P2TR output whose internal key is the BIP-341 NUMS point `H` (so there is no key-path
+spend) with a single leaf `<bounty_pubkey> OP_CHECKSIG`. Anyone can fund it; whoever solves the
+discrete logarithm of the key signs a normal Washstone spend and sweeps the balance, so a bigger
+balance is a bigger prize. `test/washstone/bounty_addresses.py` prints the scripts and regtest
+addresses (`bcrt1pna0urc9qlqmytlc0dukljp4m9a45avzwpe296gfjjxl6ey2g9l5sg0jr8d` for secp160k1).
+
+**The keys are declared, not derived.** They are hand-picked, leetspeak-flavoured x-coordinates that
+lie on the curve. They were never generated from a private key and the authors do not know one, but
+that cannot be proven the way a hash-derived key could be. A solver should treat "someone already
+holds the key" as possible. A hash-derived or rigid key (for example the smallest valid x) can be
+added later as an additional bounty.
+
+**Do not fund a mainnet or signet bounty output before the soft fork is active there.** Until
+activation, 21- and 25-byte public keys are unknown key types whose signature checks always succeed
+(BIP 342), so anyone can take the coins. No non-regtest bounty address is published for that reason.
+A spend also needs at least 200 bytes of witness (see Validation weight), so solvers must pad.
+
 ## Testing
 
 - `src/test/washstone_tests.cpp`: vectors, curve-size selection, interpreter gating and weight.
@@ -53,4 +79,4 @@ secp192k1 100 us (3.4x to 4.1x). The multiplier must be re-benchmarked on refere
   consensus rejection, and pre-activation behaviour.
 
 Known limitations: not constant time (verification only handles public data); no signing code in
-C++; no hardware benchmarks; no formal review; the public-bounty keys are not yet specified.
+C++; no hardware benchmarks; no formal review; the bounty keys are declared rather than provably unknown.

@@ -41,6 +41,17 @@ std::optional<CurveId> CurveForPubkeySize(size_t size);
 //! Expected signature size for a curve.
 size_t SignatureSize(CurveId curve);
 
+//! True iff `pubkey` is a well-formed compressed point on the curve its size selects.
+bool IsValidPubkey(std::span<const unsigned char> pubkey);
+
+//! The canonical public-bounty public key for a curve (compressed SEC1).
+//!
+//! DECLARED, NOT DERIVED: these keys were picked by hand as leetspeak-flavoured x-coordinates that
+//! happen to lie on the curve. They were never generated from a private key, and the authors do not
+//! know one, but that cannot be proven. A hash-derived or "rigid" key could be proven. Solving the
+//! discrete logarithm of the key lets you spend the bounty output (see doc/washstone.md).
+std::span<const unsigned char> BountyPubkey(CurveId curve);
+
 //! Verify a BIP-340-shaped Schnorr signature (see doc/washstone.md).
 //! @param[in] pubkey  Compressed SEC1 public key; its size selects the curve.
 //! @param[in] sig     R.x || s

@@ -79,6 +79,27 @@ BOOST_AUTO_TEST_CASE(sizes_select_curve)
     BOOST_CHECK_EQUAL(washstone::SignatureSize(washstone::CurveId::SECP192K1), 48U);
 }
 
+BOOST_AUTO_TEST_CASE(bounty_keys)
+{
+    for (auto id : {washstone::CurveId::SECP160K1, washstone::CurveId::SECP192K1}) {
+        const auto key = washstone::BountyPubkey(id);
+        BOOST_CHECK(washstone::CurveForPubkeySize(key.size()) == id);
+        BOOST_CHECK_EQUAL(key[0], 0x02);
+        BOOST_CHECK(washstone::IsValidPubkey(key));
+        // A flipped parity prefix is still a valid point; a wrong size or prefix is not.
+        std::vector<unsigned char> odd(key.begin(), key.end());
+        odd[0] = 0x03;
+        BOOST_CHECK(washstone::IsValidPubkey(odd));
+        odd[0] = 0x04;
+        BOOST_CHECK(!washstone::IsValidPubkey(odd));
+        BOOST_CHECK(!washstone::IsValidPubkey(key.first(key.size() - 1)));
+        // The bounty is unspent in the sense that a garbage signature does not verify.
+        const std::vector<unsigned char> junk(washstone::SignatureSize(id), 0xAB), msg(32, 1);
+        BOOST_CHECK(!washstone::VerifySchnorr(key, junk, msg));
+    }
+    BOOST_CHECK(washstone::BountyPubkey(washstone::CurveId::SECP160K1)[1] == 0x13);
+}
+
 BOOST_AUTO_TEST_CASE(reference_vectors)
 {
     const auto vectors = LoadVectors();
